@@ -1,6 +1,6 @@
 # E-commerce Analytics Warehouse: Olist Brazilian Marketplace
 
-[![CI](https://github.com/MischiveousBeaver/ecommerce-analytics-warehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/MischiveousBeaver/ecommerce-analytics-warehouse/actions/workflows/ci.yml)
+[![CI](https://github.com/MischievousBeaver/ecommerce-analytics-warehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/MischievousBeaver/ecommerce-analytics-warehouse/actions/workflows/ci.yml)
 
 # Project Overview
 

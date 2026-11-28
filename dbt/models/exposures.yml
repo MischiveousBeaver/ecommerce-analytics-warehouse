@@ -24,7 +24,7 @@ exposures:
     label: Stakeholder insights memo
     type: analysis
     maturity: high
-    url: https://github.com/MischiveousBeaver/ecommerce-analytics-warehouse/blob/main/analysis/insights.md
+    url: https://github.com/MischievousBeaver/ecommerce-analytics-warehouse/blob/main/analysis/insights.md
     description: Findings for the six stakeholders, each backed by a query on the marts.
     owner:
       name: Nguyen Khang
