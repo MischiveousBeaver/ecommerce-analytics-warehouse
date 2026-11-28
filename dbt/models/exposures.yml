@@ -1,0 +1,39 @@
+version: 2
+
+exposures:
+  - name: olist_power_bi_dashboard
+    label: Olist Power BI dashboard
+    type: dashboard
+    maturity: medium
+    description: Four pages (executive overview, customers, delivery and reviews, sellers and categories) on the marts schema.
+    owner:
+      name: Nguyen Khang
+    depends_on:
+      - ref('mart_sales_daily')
+      - ref('mart_customer_cohorts')
+      - ref('mart_customer_rfm')
+      - ref('mart_customer_ltv')
+      - ref('mart_delivery_performance')
+      - ref('mart_review_drivers')
+      - ref('mart_seller_scorecard')
+      - ref('mart_category_performance')
+      - ref('mart_basket_pairs')
+      - ref('mart_payment_behavior')
+
+  - name: insights_memo
+    label: Stakeholder insights memo
+    type: analysis
+    maturity: high
+    url: https://github.com/MischiveousBeaver/ecommerce-analytics-warehouse/blob/main/analysis/insights.md
+    description: Findings for the six stakeholders, each backed by a query on the marts.
+    owner:
+      name: Nguyen Khang
+    depends_on:
+      - ref('mart_customer_cohorts')
+      - ref('mart_customer_rfm')
+      - ref('mart_delivery_performance')
+      - ref('mart_review_drivers')
+      - ref('mart_seller_scorecard')
+      - ref('mart_category_performance')
+      - ref('mart_basket_pairs')
+      - ref('mart_payment_behavior')

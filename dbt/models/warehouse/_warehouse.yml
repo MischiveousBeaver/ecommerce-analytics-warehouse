@@ -1,0 +1,229 @@
+version: 2
+
+models:
+  - name: dim_date
+    description: One row per day from 2016-01-01 to 2018-12-31.
+    columns:
+      - name: date_day
+        data_tests: [unique, not_null]
+      - name: is_black_friday
+        description: The Friday after the fourth Thursday of November (2016-11-25, 2017-11-24, 2018-11-23).
+
+  - name: dim_geolocation
+    description: One row per zip prefix with its centroid, state and region.
+    columns:
+      - name: zip_code_prefix
+        data_tests: [unique, not_null]
+      - name: region
+        data_tests: [not_null]
+
+  - name: dim_customer
+    description: >
+      SCD Type 2 on the real customer (customer_unique_id). A new version starts whenever a
+      customer places an order with a different address from their previous order.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ['customer_unique_id', 'version_number']
+      - expression_is_true:
+          arguments:
+            expression: "valid_to is null or valid_to > valid_from"
+    columns:
+      - name: customer_sk
+        description: Surrogate key of one customer version, md5(customer_unique_id, version_number).
+        data_tests: [unique, not_null]
+      - name: customer_unique_id
+        description: Durable key of the person, shared by all their versions.
+        data_tests: [not_null]
+      - name: valid_from
+        description: Purchase time of the first order placed at this address.
+        data_tests: [not_null]
+      - name: valid_to
+        description: valid_from of the next version; NULL while this is the current address.
+      - name: is_current
+        data_tests: [not_null]
+      - name: state
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('brazil_states')
+                field: state
+
+  - name: dim_seller
+    description: Type 1 seller dimension. Olist gives one address per seller, so there is no history to track.
+    columns:
+      - name: seller_key
+        data_tests: [unique, not_null]
+      - name: seller_id
+        data_tests: [unique, not_null]
+
+  - name: dim_product
+    columns:
+      - name: product_key
+        data_tests: [unique, not_null]
+      - name: product_id
+        data_tests: [unique, not_null]
+      - name: category_name_en
+        description: English category; 'unknown' for the 610 products Olist never categorised.
+        data_tests: [not_null]
+      - name: category_group
+        description: One of 15 broad groups from the category_groups seed.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('category_groups')
+                field: category_group
+      - name: size_band
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['small (<0.5 kg)', 'medium (0.5-5 kg)', 'large (5-20 kg)', 'extra large (20+ kg)', 'unknown']
+
+  - name: fct_orders
+    description: >
+      Accumulating snapshot, one row per order. Each milestone (approval, carrier hand-off,
+      delivery) and the review arrive on later business dates; the incremental model updates
+      the order's row in place as they do.
+    data_tests:
+      - not_empty
+      - expression_is_true:
+          arguments:
+            expression: "delivery_days >= 0"
+            where_clause: "delivery_days is not null"
+      - expression_is_true:
+          arguments:
+            expression: "order_value = items_value + freight_value"
+      - expression_is_true:
+          name: payments_reconcile_with_items_and_freight
+          arguments:
+            expression: "payment_matches_order"
+            where_clause: "item_count > 0 and payment_count > 0"
+          config:
+            warn_if: ">0"
+            error_if: ">1000"
+    columns:
+      - name: order_key
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_tests: [unique, not_null]
+      - name: customer_sk
+        description: The customer version valid at purchase time (point-in-time join).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customer')
+                field: customer_sk
+      - name: primary_seller_key
+        description: Seller carrying the most item value in the order. NULL for the 775 orders without items.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_seller')
+                field: seller_key
+      - name: primary_product_key
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_product')
+                field: product_key
+      - name: order_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['created', 'approved', 'invoiced', 'processing', 'shipped', 'delivered', 'canceled', 'unavailable']
+      - name: delivery_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['on_time', 'late', 'not_delivered']
+      - name: delay_days
+        description: Delivery date minus estimated date. Positive means late, negative early.
+      - name: payment_matches_order
+        description: >
+          Payments equal items plus freight within the payment_tolerance var. A few hundred
+          orders in the source don't (interest on installments, vouchers); the reconciliation
+          test warns on any and fails above 1,000 (about 1% of orders).
+      - name: has_timestamp_anomaly
+        description: >
+          Milestones recorded out of order, or a status that disagrees with the delivery
+          timestamp. The order is kept; its affected lead times are NULL.
+      - name: source_staged_at
+        description: Newest staged_at among the order's version, items, payments and reviews. Drives the incremental filter.
+        data_tests: [not_null]
+
+  - name: fct_order_items
+    description: One row per item in an order.
+    data_tests:
+      - not_empty
+    columns:
+      - name: order_item_key
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('fct_orders')
+                field: order_id
+      - name: product_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_product')
+                field: product_key
+      - name: seller_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_seller')
+                field: seller_key
+      - name: customer_sk
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customer')
+                field: customer_sk
+      - name: price
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0.01
+
+  - name: fct_payments
+    columns:
+      - name: payment_key
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('fct_orders')
+                field: order_id
+      - name: installment_band
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['1x', '2-3x', '4-6x', '7-10x', '11x+']
+
+  - name: fct_reviews
+    columns:
+      - name: review_key
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('fct_orders')
+                field: order_id
+      - name: review_score
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 5
+      - name: is_sent_before_purchase
+        description: The survey date precedes the purchase date, a source anomaly kept as a flag.

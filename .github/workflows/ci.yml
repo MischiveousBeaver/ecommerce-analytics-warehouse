@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Lint, test, run the pipeline and dbt on sample data
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: olist
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: olist
+      OLIST_SOURCE_DIR: tests/fixtures/olist_sample      # real Olist rows, about 1,300 orders
+      DBT_PROFILES_DIR: ${{ github.workspace }}/dbt
+      DO_NOT_TRACK: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Unit and integration tests
+        run: pytest
+
+      - name: Create the pipeline schemas
+        run: PGPASSWORD=$POSTGRES_PASSWORD psql -h localhost -U postgres -d olist -v ON_ERROR_STOP=1 -q -f SQL/database_and_schema.sql
+
+      - name: Replay and load the whole sample history
+        run: python -m src.batch_pipeline.run_batch backfill
+
+      - name: dbt build (models, seeds, 150+ tests)
+        working-directory: dbt
+        run: dbt build --target ci
+
+      - name: Rerun is a no-op (idempotency)
+        run: |
+          python -m src.batch_pipeline.run_batch daily
+          cd dbt && dbt build --target ci --select fct_orders+ fct_order_items+
+
+      - name: Pipeline status
+        run: python -m src.batch_pipeline.run_batch status

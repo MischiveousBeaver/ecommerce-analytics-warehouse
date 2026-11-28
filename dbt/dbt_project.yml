@@ -1,0 +1,47 @@
+name: olist_dbt
+version: '1.0.0'
+config-version: 2
+profile: olist
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+docs-paths: ["docs"]
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  # Olist's first and last months are almost empty (4 orders in Sep 2016, 4 in Oct 2018),
+  # so monthly trend marts only cover the full months in between.
+  analysis_start_date: '2017-01-01'
+  analysis_end_date: '2018-08-31'
+  # RFM recency is measured from the day after the analysis window
+  rfm_reference_date: '2018-09-01'
+  # payments may differ from items + freight by rounding
+  payment_tolerance: 0.01
+
+models:
+  olist_dbt:
+    staging:
+      +materialized: view
+      +schema: stg
+    intermediate:
+      +materialized: view
+      +schema: stg
+    warehouse:
+      +materialized: table
+      +schema: warehouse
+      # fresh statistics, so Postgres plans the joins downstream of a rebuilt table well
+      +post-hook: "analyze {{ this }}"
+    marts:
+      +materialized: table
+      +schema: marts
+      +post-hook: "analyze {{ this }}"
+
+seeds:
+  olist_dbt:
+    +schema: warehouse
+
+data_tests:
+  olist_dbt:
+    +severity: error

@@ -1,0 +1,30 @@
+version: 2
+
+seeds:
+  - name: brazil_states
+    description: The 27 Brazilian states (26 states plus the Federal District) with their official region.
+    columns:
+      - name: state
+        description: Two-letter state code (UF), as Olist uses it.
+        data_tests: [unique, not_null]
+      - name: region
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['North', 'Northeast', 'Center-West', 'Southeast', 'South']
+
+  - name: category_translation_patch
+    description: English names for the 2 Portuguese categories Olist's translation file leaves out.
+    columns:
+      - name: product_category_name
+        data_tests: [unique, not_null]
+
+  - name: category_groups
+    description: >
+      Groups the 73 product categories into 15 broader groups for dashboards. The grouping is
+      this project's own judgment, not Olist's.
+    columns:
+      - name: category_name_en
+        data_tests: [unique, not_null]
+      - name: category_group
+        data_tests: [not_null]

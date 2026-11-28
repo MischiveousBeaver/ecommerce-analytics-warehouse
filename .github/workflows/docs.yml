@@ -1,0 +1,75 @@
+# Publishes the dbt docs site (lineage graph, model and column docs, tests) to GitHub Pages.
+# One-time setup: repo Settings -> Pages -> Source: "GitHub Actions".
+name: dbt docs
+
+on:
+  push:
+    branches: [main]
+    paths: ["dbt/**", ".github/workflows/docs.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: olist
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: olist
+      OLIST_SOURCE_DIR: tests/fixtures/olist_sample
+      DBT_PROFILES_DIR: ${{ github.workspace }}/dbt
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Load the sample so the docs catalog has real columns and row counts
+        run: |
+          PGPASSWORD=$POSTGRES_PASSWORD psql -h localhost -U postgres -d olist -v ON_ERROR_STOP=1 -q -f SQL/database_and_schema.sql
+          python -m src.batch_pipeline.run_batch backfill
+      - name: Build and document
+        working-directory: dbt
+        run: |
+          dbt build --target ci
+          dbt docs generate --target ci --static
+          mkdir -p ../site && cp target/static_index.html ../site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

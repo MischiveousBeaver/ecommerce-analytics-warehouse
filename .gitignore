@@ -1,0 +1,32 @@
+# secrets
+.env
+.env.*
+!.env.example
+secrets/
+
+# data (download with scripts/download_data.py; the CI sample lives in tests/fixtures)
+data/
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# dbt
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+logs/
+
+# airflow
+airflow/logs/
+airflow/config/airflow.cfg
+airflow/plugins/
+*.log
+
+# editors and OS
+.vscode/
+.idea/
+.DS_Store

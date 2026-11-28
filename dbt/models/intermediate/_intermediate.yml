@@ -1,0 +1,21 @@
+version: 2
+
+models:
+  - name: int_order_items_summary
+    description: Item totals per order, with the primary seller (most item value) and primary product (highest price).
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+  - name: int_order_payments_summary
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+  - name: int_order_reviews_summary
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+  - name: int_customer_orders
+    description: Every order with the address its customer gave for it.
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]

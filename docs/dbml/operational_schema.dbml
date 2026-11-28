@@ -1,0 +1,201 @@
+// Olist operational layer in PostgreSQL, written by the Python ingestion (SQL/database_and_schema.sql).
+// raw.<table> holds the landing columns as text plus _business_date, _source_file, _run_id, _ingested_at.
+// Paste into https://dbdiagram.io to edit or export.
+
+Project olist_operational {
+  database_type: 'PostgreSQL'
+  Note: 'landing files -> raw -> validate -> staging / quarantine, every load logged in audit'
+}
+
+Table audit.pipeline_runs {
+  run_id uuid [pk]
+  pipeline_name text [note: 'olist_daily | olist_backfill']
+  status text [note: 'running | success | failed | skipped']
+  business_date_from date
+  business_date_to date
+  started_at timestamptz
+  finished_at timestamptz
+  records_extracted bigint
+  records_loaded bigint
+  records_rejected bigint
+  records_skipped bigint
+  error_message text
+  Note: 'CHECK: extracted = loaded + rejected + skipped'
+}
+
+Table audit.table_loads {
+  run_id uuid [pk]
+  table_name text [pk]
+  business_date date [pk]
+  source_file text
+  records_extracted bigint
+  records_loaded bigint
+  records_rejected bigint
+  records_skipped bigint
+  loaded_at timestamptz
+  Note: 'One row per landing file loaded. CHECK: extracted = loaded + rejected + skipped'
+}
+
+Table audit.load_watermarks {
+  table_name text [pk]
+  last_business_date date
+  last_run_id uuid
+  updated_at timestamptz
+  Note: 'Moves only after a successful load; the next day must be watermark + 1'
+}
+
+Table quarantine.rejected_records {
+  rejected_id bigint [pk, increment]
+  run_id uuid
+  table_name text
+  business_date date
+  record jsonb [note: 'the original text row']
+  record_hash char(32)
+  error_message text [note: 'every reason the row failed']
+  rejected_at timestamptz
+  indexes {
+    (table_name, record_hash) [unique]
+  }
+}
+
+Table staging.orders {
+  order_id char(32) [pk]
+  effective_date date [pk, note: 'business date this version became known']
+  customer_id char(32)
+  order_status text
+  order_purchase_timestamp timestamp
+  order_approved_at timestamp
+  order_delivered_carrier_date timestamp
+  order_delivered_customer_date timestamp
+  order_estimated_delivery_date date
+  run_id uuid
+  staged_at timestamptz
+  Note: 'Change log: one row per order per day it changed (1 to 4 versions)'
+}
+
+Table staging.order_items {
+  order_id char(32) [pk]
+  order_item_id smallint [pk]
+  product_id char(32)
+  seller_id char(32)
+  shipping_limit_date timestamp
+  price numeric(12,2)
+  freight_value numeric(12,2)
+  business_date date
+  run_id uuid
+  staged_at timestamptz
+}
+
+Table staging.order_payments {
+  order_id char(32) [pk]
+  payment_sequential smallint [pk]
+  payment_type text
+  payment_installments smallint
+  payment_value numeric(12,2)
+  business_date date
+  run_id uuid
+  staged_at timestamptz
+}
+
+Table staging.order_reviews {
+  review_id char(32) [pk]
+  order_id char(32) [pk]
+  review_score smallint
+  review_comment_title text
+  review_comment_message text
+  review_creation_date timestamp
+  review_answer_timestamp timestamp
+  business_date date
+  run_id uuid
+  staged_at timestamptz
+}
+
+Table staging.customers {
+  customer_id char(32) [pk, note: 'one per order']
+  customer_unique_id char(32) [note: 'the person']
+  customer_zip_code_prefix char(5)
+  customer_city text
+  customer_state char(2)
+  business_date date
+  run_id uuid
+  staged_at timestamptz
+}
+
+Table staging.sellers {
+  seller_id char(32) [pk]
+  seller_zip_code_prefix char(5)
+  seller_city text
+  seller_state char(2)
+  business_date date
+  run_id uuid
+  staged_at timestamptz
+}
+
+Table staging.products {
+  product_id char(32) [pk]
+  product_category_name text
+  product_name_lenght int
+  product_description_lenght int
+  product_photos_qty int
+  product_weight_g int
+  product_length_cm int
+  product_height_cm int
+  product_width_cm int
+  business_date date
+  run_id uuid
+  staged_at timestamptz
+}
+
+Table staging.geolocation {
+  geo_hash char(32) [pk, note: 'md5 of the 5 original values']
+  geolocation_zip_code_prefix char(5)
+  geolocation_lat float
+  geolocation_lng float
+  geolocation_city text
+  geolocation_state char(2)
+  business_date date
+  run_id uuid
+  staged_at timestamptz
+}
+
+Table staging.category_translation {
+  product_category_name text [pk]
+  product_category_name_english text
+  business_date date
+  run_id uuid
+  staged_at timestamptz
+}
+
+Ref: audit.table_loads.run_id > audit.pipeline_runs.run_id
+Ref: audit.load_watermarks.last_run_id > audit.pipeline_runs.run_id
+Ref: quarantine.rejected_records.run_id > audit.pipeline_runs.run_id
+
+Ref: staging.orders.customer_id > staging.customers.customer_id
+Ref: staging.order_items.order_id > staging.orders.order_id
+Ref: staging.order_items.product_id > staging.products.product_id
+Ref: staging.order_items.seller_id > staging.sellers.seller_id
+Ref: staging.order_payments.order_id > staging.orders.order_id
+Ref: staging.order_reviews.order_id > staging.orders.order_id
+Ref: staging.products.product_category_name > staging.category_translation.product_category_name
+Ref: staging.customers.customer_zip_code_prefix > staging.geolocation.geolocation_zip_code_prefix
+Ref: staging.sellers.seller_zip_code_prefix > staging.geolocation.geolocation_zip_code_prefix
+Ref: staging.orders.run_id > audit.pipeline_runs.run_id
+
+TableGroup audit_and_quarantine {
+  audit.pipeline_runs
+  audit.table_loads
+  audit.load_watermarks
+  quarantine.rejected_records
+}
+
+TableGroup staging {
+  staging.orders
+  staging.order_items
+  staging.order_payments
+  staging.order_reviews
+  staging.customers
+  staging.sellers
+  staging.products
+  staging.geolocation
+  staging.category_translation
+}

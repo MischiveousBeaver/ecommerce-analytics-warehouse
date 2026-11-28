@@ -1,0 +1,6 @@
+# What src/ imports (Airflow itself comes from the base image; versions follow Airflow's constraints)
+pandas
+numpy
+pyarrow
+psycopg2-binary
+python-dotenv

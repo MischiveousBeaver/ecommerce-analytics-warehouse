@@ -1,0 +1,48 @@
+version: 2
+
+sources:
+  - name: olist
+    description: Typed, validated tables written by the Python ingestion (src/batch_pipeline).
+    schema: staging
+    loaded_at_field: staged_at
+    config:
+      freshness:
+        warn_after: {count: 2, period: day}
+    tables:
+      - name: orders
+        description: Order change log. One row per order per business date on which it changed.
+        columns:
+          - name: order_id
+            data_tests: [not_null]
+          - name: effective_date
+            data_tests: [not_null]
+      - name: order_items
+        columns:
+          - name: order_id
+            data_tests: [not_null]
+      - name: order_payments
+        columns:
+          - name: order_id
+            data_tests: [not_null]
+      - name: order_reviews
+        columns:
+          - name: review_id
+            data_tests: [not_null]
+      - name: customers
+        columns:
+          - name: customer_id
+            data_tests: [unique, not_null]
+      - name: sellers
+        columns:
+          - name: seller_id
+            data_tests: [unique, not_null]
+      - name: products
+        columns:
+          - name: product_id
+            data_tests: [unique, not_null]
+      - name: geolocation
+        config:
+          freshness: null          # reference data, loaded once
+      - name: category_translation
+        config:
+          freshness: null

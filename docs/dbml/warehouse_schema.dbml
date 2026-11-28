@@ -1,0 +1,196 @@
+// Olist warehouse: star schema built by dbt in the `warehouse` schema (PostgreSQL).
+// Paste into https://dbdiagram.io to edit or export.
+
+Project olist_warehouse {
+  database_type: 'PostgreSQL'
+  Note: 'Staging (Python) -> dbt stg views -> warehouse star schema -> marts'
+}
+
+Table warehouse.fct_orders {
+  order_key varchar [pk, note: 'md5(order_id)']
+  order_id char(32) [unique]
+  customer_sk varchar [note: 'customer version valid at purchase (point-in-time join)']
+  customer_unique_id char(32)
+  primary_seller_key varchar [note: 'seller with the most item value']
+  primary_product_key varchar [note: 'highest-priced item']
+  order_status text
+  is_canceled boolean
+  is_delivered boolean
+  purchase_at timestamp
+  purchase_date date
+  approved_at timestamp
+  delivered_carrier_at timestamp
+  delivered_customer_at timestamp
+  estimated_delivery_date date
+  hours_to_approve numeric
+  days_approval_to_carrier numeric
+  days_in_transit numeric
+  delivery_days numeric
+  promised_days int
+  delay_days int [note: 'positive = late']
+  delivery_status text [note: 'on_time | late | not_delivered']
+  item_count int
+  items_value numeric
+  freight_value numeric
+  order_value numeric
+  payment_value numeric
+  payment_matches_order boolean
+  review_score numeric
+  distance_km numeric
+  has_timestamp_anomaly boolean
+  version_count int
+  source_staged_at timestamptz [note: 'drives the incremental filter']
+  Note: 'Accumulating snapshot: one row per order, updated as milestones arrive (incremental, delete+insert)'
+}
+
+Table warehouse.fct_order_items {
+  order_item_key varchar [pk, note: 'md5(order_id, order_item_id)']
+  order_id char(32)
+  order_item_id smallint
+  product_key varchar
+  seller_key varchar
+  customer_sk varchar
+  purchase_date date
+  shipping_limit_at timestamp
+  price numeric
+  freight_value numeric
+  item_total numeric
+  freight_ratio numeric
+  staged_at timestamptz
+  Note: 'Transaction fact, one row per item (incremental, append)'
+}
+
+Table warehouse.fct_payments {
+  payment_key varchar [pk, note: 'md5(order_id, payment_sequential)']
+  order_id char(32)
+  payment_sequential smallint
+  payment_type text
+  installments smallint
+  installment_band text [note: '1x | 2-3x | 4-6x | 7-10x | 11x+']
+  payment_value numeric
+  purchase_date date
+}
+
+Table warehouse.fct_reviews {
+  review_key varchar [pk, note: 'md5(review_id, order_id)']
+  review_id char(32)
+  order_id char(32)
+  review_score smallint
+  is_negative boolean [note: 'score 1-2']
+  is_positive boolean [note: 'score 4-5']
+  has_comment boolean
+  comment_length int
+  survey_sent_at timestamp
+  answered_at timestamp
+  hours_to_answer numeric
+  purchase_date date
+  is_sent_before_purchase boolean
+  covers_several_orders boolean
+}
+
+Table warehouse.dim_customer {
+  customer_sk varchar [pk, note: 'md5(customer_unique_id, version_number)']
+  customer_unique_id char(32) [note: 'the real person']
+  version_number int
+  zip_code_prefix char(5)
+  city text
+  state char(2)
+  state_name text
+  region text
+  latitude float
+  longitude float
+  valid_from timestamp
+  valid_to timestamp [note: 'NULL while current']
+  is_current boolean
+  orders_in_version int
+  version_count int
+  indexes {
+    (customer_unique_id, version_number) [unique]
+  }
+  Note: 'SCD Type 2: a new version whenever the customer orders from a new address'
+}
+
+Table warehouse.dim_seller {
+  seller_key varchar [pk, note: 'md5(seller_id)']
+  seller_id char(32) [unique]
+  zip_code_prefix char(5)
+  city text
+  state char(2)
+  state_name text
+  region text
+  latitude float
+  longitude float
+  first_sale_date date
+  Note: 'Type 1'
+}
+
+Table warehouse.dim_product {
+  product_key varchar [pk, note: 'md5(product_id)']
+  product_id char(32) [unique]
+  category_name_pt text
+  category_name_en text
+  category_group text [note: '15 groups (seed)']
+  photos_qty int
+  weight_g int
+  volume_cm3 int
+  size_band text
+  first_seen_date date
+  Note: 'Type 1'
+}
+
+Table warehouse.dim_geolocation {
+  zip_code_prefix char(5) [pk]
+  latitude float [note: 'centroid of the distinct points']
+  longitude float
+  city text
+  state char(2)
+  state_name text
+  region text
+  distinct_points int
+}
+
+Table warehouse.dim_date {
+  date_day date [pk]
+  date_key int
+  year int
+  quarter int
+  month int
+  year_month text
+  month_start date
+  iso_week int
+  day_of_week int
+  is_weekend boolean
+  is_black_friday boolean
+}
+
+Ref: warehouse.fct_orders.customer_sk > warehouse.dim_customer.customer_sk
+Ref: warehouse.fct_orders.primary_seller_key > warehouse.dim_seller.seller_key
+Ref: warehouse.fct_orders.primary_product_key > warehouse.dim_product.product_key
+Ref: warehouse.fct_orders.purchase_date > warehouse.dim_date.date_day
+
+Ref: warehouse.fct_order_items.order_id > warehouse.fct_orders.order_id
+Ref: warehouse.fct_order_items.product_key > warehouse.dim_product.product_key
+Ref: warehouse.fct_order_items.seller_key > warehouse.dim_seller.seller_key
+Ref: warehouse.fct_order_items.customer_sk > warehouse.dim_customer.customer_sk
+Ref: warehouse.fct_order_items.purchase_date > warehouse.dim_date.date_day
+
+Ref: warehouse.fct_payments.order_id > warehouse.fct_orders.order_id
+Ref: warehouse.fct_reviews.order_id > warehouse.fct_orders.order_id
+
+Ref: warehouse.dim_customer.zip_code_prefix > warehouse.dim_geolocation.zip_code_prefix
+Ref: warehouse.dim_seller.zip_code_prefix > warehouse.dim_geolocation.zip_code_prefix
+
+TableGroup facts {
+  warehouse.fct_orders
+  warehouse.fct_order_items
+  warehouse.fct_payments
+  warehouse.fct_reviews
+}
+
+TableGroup dimensions {
+  warehouse.dim_customer
+  warehouse.dim_seller
+  warehouse.dim_product
+  warehouse.dim_geolocation
+  warehouse.dim_date
+}

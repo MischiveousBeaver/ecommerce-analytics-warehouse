@@ -1,0 +1,13 @@
+# Local development (WSL / Linux, Python 3.12). Airflow runs in Docker with its own image.
+pandas>=2.1
+numpy>=1.26
+pyarrow>=14
+psycopg2-binary>=2.9
+python-dotenv>=1.0
+kagglehub>=0.3
+
+dbt-core==1.12.7
+dbt-postgres==1.11.0
+
+pytest>=8
+ruff>=0.6

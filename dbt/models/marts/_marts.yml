@@ -1,0 +1,169 @@
+version: 2
+
+models:
+  - name: mart_sales_daily
+    description: >
+      Daily GMV, orders and freight with subtotals by customer state and category group
+      (GROUPING SETS). Filter on grouping_level to pick a level: 'day' for the daily total,
+      'state' or 'category' for one breakdown, 'state x category' for both.
+    data_tests:
+      - not_empty:
+          config:
+            severity: warn      # legitimately empty until the replay reaches the analysis window (Jan 2017)
+      - unique_combination:
+          arguments:
+            columns: ['order_date', 'customer_state', 'category_group']
+    columns:
+      - name: grouping_level
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['state x category', 'state', 'category', 'day']
+      - name: gmv
+        description: Gross merchandise value, the sum of item prices (BRL), excluding canceled and unavailable orders.
+      - name: freight_share
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: mart_customer_cohorts
+    description: Monthly acquisition cohorts and their retention curve, with cumulative revenue per customer.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ['cohort_month', 'months_since_first']
+    columns:
+      - name: retention_rate
+        description: Active customers / cohort size. Always 1 in month 0 by definition.
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: mart_customer_rfm
+    description: Recency, frequency and monetary scores per customer, with a marketing segment.
+    columns:
+      - name: customer_unique_id
+        data_tests: [unique, not_null]
+      - name: r_score
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 5
+      - name: m_score
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 5
+      - name: segment
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Champions', 'Loyal', 'Big spenders', 'Promising', 'Needs attention', 'At risk', 'Hibernating']
+
+  - name: mart_customer_ltv
+    description: Lifetime value, order count, lifespan and average gap between orders per customer.
+    columns:
+      - name: customer_unique_id
+        data_tests: [unique, not_null]
+      - name: lifetime_value
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+
+  - name: mart_delivery_performance
+    description: On-time rate and delivery time percentiles per month and route (seller state to customer state).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ['order_month', 'seller_state', 'customer_state']
+    columns:
+      - name: on_time_rate
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: p90_delivery_days
+        description: 90% of orders on this route arrived within this many days.
+
+  - name: mart_review_drivers
+    description: Review score and share of negative reviews by driver (delay, delivery time, freight, basket, category).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ['driver', 'bucket']
+    columns:
+      - name: driver
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['delivery_delay', 'delivery_time', 'freight_ratio', 'items_per_order', 'sellers_per_order', 'category_group']
+      - name: avg_review_score
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 5
+      - name: negative_share
+        description: Share of 1 and 2-star reviews in the bucket.
+
+  - name: mart_seller_scorecard
+    description: Seller performance per month with ranks, running GMV and an all-time Pareto class.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ['seller_id', 'order_month']
+    columns:
+      - name: pareto_class
+        description: A = sellers making up the first 80% of all-time GMV, B = the next 15%, C = the rest.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['A', 'B', 'C']
+      - name: late_rate
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: mart_category_performance
+    description: Category GMV per month on a gap-free grid, with share of month, MoM and YoY growth.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ['category', 'order_month']
+    columns:
+      - name: yoy_growth
+        description: GMV vs the same month a year earlier; NULL when that month had no sales.
+
+  - name: mart_basket_pairs
+    description: Category pairs bought in the same order, with support, confidence and lift.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ['category_a', 'category_b']
+      - expression_is_true:
+          arguments:
+            expression: "category_a < category_b"
+    columns:
+      - name: lift
+        description: Above 1, the two categories are bought together more often than chance.
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+
+  - name: mart_payment_behavior
+    description: Payment value and count by payment type and installment band.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ['payment_type', 'installment_band']
